@@ -1,0 +1,42 @@
+name: Reprocheck
+description: Verify JSON producers against reviewed fixtures
+inputs:
+  config:
+    description: Path to a trusted manifest in the caller
+    default: reprocheck.toml
+  offline:
+    description: Require an existing Cargo cache to build the verifier
+    default: 'false'
+outputs:
+  report:
+    description: Path to JSON report on this runner
+    value: ${{ steps.verify.outputs.report }}
+  binary:
+    description: Path to the compiled CLI
+    value: ${{ steps.verify.outputs.binary }}
+runs:
+  using: composite
+  steps:
+    - id: verify
+      shell: bash
+      env:
+        CONFIG_PATH: ${{ inputs.config }}
+        BUILD_OFFLINE: ${{ inputs.offline }}
+      run: |
+        set -euo pipefail
+        work=$(mktemp -d "$RUNNER_TEMP/reprocheck.XXXXXXXX")
+        (
+          cd "$GITHUB_ACTION_PATH"
+          case "$BUILD_OFFLINE" in
+            true) export CARGO_NET_OFFLINE=true ;;
+            false) ;;
+            *) exit 2 ;;
+          esac
+          cargo build --quiet --locked --release --target-dir "$work"
+        )
+        echo "binary=$work/release/reprocheck" >> "$GITHUB_OUTPUT"
+        echo "report=$work/report.json" >> "$GITHUB_OUTPUT"
+        status=0
+        "$work/release/reprocheck" verify "$CONFIG_PATH" --offline > "$work/report.json" || status=$?
+        cat "$work/report.json"
+        exit "$status"

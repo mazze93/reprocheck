@@ -1,0 +1,59 @@
+name: Reproducibility
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      negative_control:
+        description: Deliberately fail with reversed object keys
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  verify:
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Check Rust contracts
+        run: |
+          cargo fetch --locked
+          cargo fmt --check
+          cargo test --locked --offline
+          cargo test --locked --offline --all-features
+          cargo clippy --locked --offline --all-targets --all-features -- -D warnings
+      - name: Inject representation drift for manual negative control
+        if: inputs.negative_control
+        run: python3 tests/control.py --inject
+      - uses: ./
+        id: check
+        with:
+          offline: 'true'
+      - name: Repeat, compare, and package
+        env:
+          CLI: ${{ steps.check.outputs.binary }}
+          RECEIPT: ${{ steps.check.outputs.report }}
+        run: |
+          "$CLI" report --offline > report.json
+          cmp "$RECEIPT" report.json
+          python3 tests/control.py "$CLI"
+          host=$(rustc -vV | awk '/^host:/ {print $2}')
+          tar -czf "reprocheck-$host.tar.gz" -C "$(dirname "$CLI")" reprocheck
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: reprocheck-${{ runner.os }}-${{ runner.arch }}
+          if-no-files-found: error
+          path: |
+            reprocheck-*.tar.gz
+            report.json
