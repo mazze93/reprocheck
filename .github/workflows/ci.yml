@@ -48,6 +48,7 @@ jobs:
           "$CLI" report --offline > report.json
           cmp "$RECEIPT" report.json
           python3 tests/control.py "$CLI"
+          python3 tests/review.py "$CLI"
           host=$(rustc -vV | awk '/^host:/ {print $2}')
           tar -czf "reprocheck-$host.tar.gz" -C "$(dirname "$CLI")" reprocheck
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -57,3 +58,18 @@ jobs:
           path: |
             reprocheck-*.tar.gz
             report.json
+  compare:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Require identical Linux and macOS reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --dir reports \
+            --name reprocheck-Linux-X64 --name reprocheck-macOS-ARM64
+          cmp reports/reprocheck-Linux-X64/report.json reports/reprocheck-macOS-ARM64/report.json

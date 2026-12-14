@@ -35,7 +35,7 @@
           "assertions": {
             "type": "object",
             "propertyNames": {
-              "pattern": "^/"
+              "pattern": "^/(?:[^~]|~[01])*$"
             }
           },
           "canaries": {

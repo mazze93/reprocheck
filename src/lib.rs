@@ -162,6 +162,30 @@ fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
+// TOML has no null literal. Non-finite floats become JSON null when
+// deserialized into Value, even inside arrays and inline tables.
+fn valid_assertion(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Array(items) => items.iter().all(valid_assertion),
+        Value::Object(map) => map.values().all(valid_assertion),
+        _ => true,
+    }
+}
+
+fn valid_pointer(pointer: &str) -> bool {
+    let mut chars = pointer.chars();
+    if chars.next() != Some('/') {
+        return false;
+    }
+    while let Some(c) = chars.next() {
+        if c == '~' && !matches!(chars.next(), Some('0' | '1')) {
+            return false;
+        }
+    }
+    true
+}
+
 pub fn configure(text: &str) -> Check<Config> {
     let config: Config = toml::from_str(text).map_err(|_| "invalid_config")?;
     if config.version != 1 || !(2..=100).contains(&config.repetitions) || config.case.is_empty() {
@@ -177,7 +201,10 @@ pub fn configure(text: &str) -> Check<Config> {
             || !cases.insert(&case.name)
             || case.variant.is_empty()
             || case.canaries.iter().any(String::is_empty)
-            || case.assertions.keys().any(|key| !key.starts_with('/'))
+            || case
+                .assertions
+                .iter()
+                .any(|(key, value)| !valid_pointer(key) || !valid_assertion(value))
             || case
                 .pins
                 .values()
@@ -221,9 +248,9 @@ fn sample(dir: &Path, case: &Case, variant: &Variant) -> Check<(String, Value)> 
     Ok((digest(&output.stdout), value))
 }
 
-fn verify_case(case: &Case, dir: &Path, repetitions: usize) -> Check<CaseReport> {
+fn preflight(case: &Case, dir: &Path) -> Check<CaseReport> {
     let bytes = fs::read(dir.join(&case.expected)).map_err(|_| "baseline_unavailable")?;
-    let baseline = inspect(case, &bytes)?;
+    inspect(case, &bytes)?;
     let mut result = CaseReport {
         name: case.name.clone(),
         baseline_sha256: digest(&bytes),
@@ -232,8 +259,25 @@ fn verify_case(case: &Case, dir: &Path, repetitions: usize) -> Check<CaseReport>
     };
     if !check_pins(case, dir) {
         result.issues.insert("provenance_mismatch");
-        return Ok(result);
     }
+    Ok(result)
+}
+
+fn unchanged(case: &Case, dir: &Path, result: &CaseReport) -> bool {
+    fs::read(dir.join(&case.expected)).is_ok_and(|b| digest(&b) == result.baseline_sha256)
+        && check_pins(case, dir)
+}
+
+fn verify_case(case: &Case, dir: &Path, repetitions: usize, result: &mut CaseReport) -> Check<()> {
+    let Ok(bytes) = fs::read(dir.join(&case.expected)) else {
+        result.issues.insert("provenance_mismatch");
+        return Ok(());
+    };
+    if digest(&bytes) != result.baseline_sha256 || !check_pins(case, dir) {
+        result.issues.insert("provenance_mismatch");
+        return Ok(());
+    }
+    let baseline = inspect(case, &bytes)?;
     let mut first_variant = None;
     for variant in &case.variant {
         let mut run = Run {
@@ -242,15 +286,18 @@ fn verify_case(case: &Case, dir: &Path, repetitions: usize) -> Check<CaseReport>
             issues: BTreeSet::new(),
         };
         for _ in 0..repetitions {
-            let (hash, value) = match sample(dir, case, variant) {
+            let outcome = sample(dir, case, variant);
+            if !unchanged(case, dir, result) {
+                result.issues.insert("provenance_mismatch");
+            }
+            let (hash, value) = match outcome {
                 Ok(sample) => sample,
                 Err(reason) => {
                     run.issues.insert(reason);
                     break;
                 }
             };
-            if !check_pins(case, dir) {
-                result.issues.insert("provenance_mismatch");
+            if result.issues.contains("provenance_mismatch") {
                 break;
             }
             if run.hashes.first().is_some_and(|first| first != &hash) {
@@ -277,17 +324,33 @@ fn verify_case(case: &Case, dir: &Path, repetitions: usize) -> Check<CaseReport>
             break;
         }
     }
-    Ok(result)
+    Ok(())
 }
 
 pub fn verify(config: &Config, dir: &Path) -> Check<Report> {
     let mut report = Report {
         version: 1,
         passed: true,
-        cases: vec![],
+        cases: config
+            .case
+            .iter()
+            .map(|case| preflight(case, dir))
+            .collect::<Check<_>>()?,
     };
-    for case in &config.case {
-        let result = verify_case(case, dir, config.repetitions)?;
+    if report.cases.iter().any(|case| !case.issues.is_empty()) {
+        report.passed = false;
+        return Ok(report);
+    }
+    for (case, result) in config.case.iter().zip(&mut report.cases) {
+        verify_case(case, dir, config.repetitions, result)?;
+        if result.issues.contains("provenance_mismatch") {
+            break;
+        }
+    }
+    for (case, result) in config.case.iter().zip(&mut report.cases) {
+        if !unchanged(case, dir, result) {
+            result.issues.insert("provenance_mismatch");
+        }
         let fatal = |issue: &&str| {
             !case.semantic_only || !matches!(*issue, "representation_drift" | "cross_variant_drift")
         };
@@ -296,7 +359,6 @@ pub fn verify(config: &Config, dir: &Path) -> Check<Report> {
         {
             report.passed = false;
         }
-        report.cases.push(result);
     }
     Ok(report)
 }

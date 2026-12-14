@@ -16,13 +16,17 @@ cargo build --release --offline --locked
 target/release/reprocheck verify reprocheck.toml --offline > report.json
 target/release/reprocheck compare fixtures/reviewed.json fixtures/reviewed.json
 python3 tests/control.py target/release/reprocheck
+python3 tests/review.py target/release/reprocheck
 ```
 
 The included demonstration requires Python 3 and Node 24. It compares Rust with
 two serde_json feature sets, Python, and TypeScript. The control temporarily
 removes sorting in one Rust variant and requires exit 1 with representation
 drift. Use the manual workflow input `negative_control=true` to see an
-intentionally red CI run. A normal run checks the control internally.
+intentionally red CI run. A normal run checks the control internally, runs
+synthetic multi-case and assertion tests, and compares the uploaded Linux x64
+and macOS ARM64 reports byte for byte. The review script uses disposable
+fixtures and can also check a previously released executable.
 
 ## Add to another project
 
@@ -71,11 +75,17 @@ of these jobs and use a job timeout. Release binaries avoid compiling the CLI.
   checks unique case and variant names, executable names and label canaries.
   Choose public labels. Paths and argv commands resolve from the manifest
   directory. Commands run serially 2–100 times, without shell expansion.
-* Optional `[case.pins]` maps file paths to reviewed SHA-256 digests, checked
-  before execution and after each successful sample. Include the baseline to
-  detect accidental edits. Review manifest changes independently.
+* All baselines and optional `[case.pins]` (paths to reviewed SHA-256 digests)
+  are checked before any commands run. Each case checks its files again on
+  entry and after every invocation, including failures. All cases are checked
+  at the end. A detected change stops further runs. Empty variant lists mean
+  no commands ran for that case. These checks cannot detect changes restored
+  between reads. Pin baselines to catch edits made before startup and review
+  manifest changes independently.
 * Optional `[case.assertions]` maps JSON pointers beginning with / to expected
-  TOML values. Missing fields fail. JSON null, false and absence are distinct.
+  TOML values. Escape ~ as ~0 and / as ~1 within a pointer token. Malformed
+  escapes and non-finite expectations are configuration errors. TOML has no
+  null literal. Missing fields fail. JSON null, false and absence are distinct.
   Array order matters. Duplicate keys and reserved $serde_json:: keys are
   rejected. Numeric comparison uses serde_json arbitrary precision and can
   distinguish numeric spellings. This is not RFC 8785 canonicalization.
