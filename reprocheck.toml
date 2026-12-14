@@ -6,6 +6,8 @@ name = "historical-summary"
 expected = "fixtures/reviewed.json"
 forbidden_keys = ["raw_payload", "access_token"]
 canaries = ["PRIVATE-CANARY"]
+[case.pins]
+"fixtures/reviewed.json" = "41c46e87bc1bd0b52717dd2fa51290756084535e85357d481ee65997c3edc2a8"
 [case.assertions]
 "/attribution" = "unresolved"
 "/counts" = [5, 8]

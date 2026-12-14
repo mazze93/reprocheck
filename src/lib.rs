@@ -168,9 +168,12 @@ pub fn configure(text: &str) -> Check<Config> {
         return Err("invalid_config");
     }
     let mut cases = BTreeSet::new();
+    let public_label = |label: &str| {
+        valid_name(label) && !config.case.iter().any(|c| contains(label, &c.canaries))
+    };
     for case in &config.case {
         let mut variants = BTreeSet::new();
-        if !valid_name(&case.name)
+        if !public_label(&case.name)
             || !cases.insert(&case.name)
             || case.variant.is_empty()
             || case.canaries.iter().any(String::is_empty)
@@ -180,7 +183,7 @@ pub fn configure(text: &str) -> Check<Config> {
                 .values()
                 .any(|hash| hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()))
             || case.variant.iter().any(|v| {
-                !valid_name(&v.name)
+                !public_label(&v.name)
                     || !variants.insert(&v.name)
                     || v.command.first().is_none_or(|cmd| cmd.trim().is_empty())
             })

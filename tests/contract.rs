@@ -71,6 +71,8 @@ fn assertions_are_independent_of_baseline_and_pins_are_enforced() {
     assert!(!rejected.passed && rejected.cases[0].variants.is_empty());
     assert!(configure(&correct.replace("version = 1", "version = 2")).is_err());
     assert!(configure(&correct.replace("repetitions", "typo")).is_err());
+    assert!(configure(&correct.replace("candidate", "PRIVATE-CANARY")).is_err());
+    assert!(configure(&correct.replace("trial", "PRIVATE-CANARY")).is_err());
 }
 
 #[test]
