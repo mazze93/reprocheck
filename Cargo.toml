@@ -1,0 +1,15 @@
+[package]
+name = "reprocheck"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Check reproducibility and evidence invariants across JSON producers"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["arbitrary_precision", "raw_value"] }
+sha2 = "0.10"
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+
+[features]
+preserve-order = ["serde_json/preserve_order"]

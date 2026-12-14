@@ -1,0 +1,27 @@
+version = 1
+repetitions = 2
+
+[[case]]
+name = "historical-summary"
+expected = "fixtures/reviewed.json"
+forbidden_keys = ["raw_payload", "access_token"]
+canaries = ["PRIVATE-CANARY"]
+[case.assertions]
+"/attribution" = "unresolved"
+"/counts" = [5, 8]
+
+[[case.variant]]
+name = "rust"
+command = ["cargo", "run", "--quiet", "--offline", "--locked", "--example", "record"]
+
+[[case.variant]]
+name = "ordered"
+command = ["cargo", "run", "--quiet", "--offline", "--locked", "--features", "preserve-order", "--example", "record"]
+
+[[case.variant]]
+name = "python"
+command = ["python3", "examples/record.py"]
+
+[[case.variant]]
+name = "typescript"
+command = ["node", "examples/record.ts"]
