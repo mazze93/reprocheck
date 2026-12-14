@@ -1,8 +1,47 @@
 use reprocheck::{compare, configure, verify, Check};
 use std::{env, fs, path::Path, process::ExitCode};
 
+const GUIDE: &str = include_str!("../docs/help.md");
+
+fn help(topic: &str) -> Check<bool> {
+    let mut sections = GUIDE.split("\n## ");
+    let overview = sections.next().unwrap_or_default();
+    let subject = if topic == "report" { "verify" } else { topic };
+    let text = match subject {
+        "" => overview,
+        "all" => GUIDE,
+        _ => sections
+            .find_map(|section| {
+                let (title, body) = section.split_once('\n')?;
+                (title == subject).then_some(body)
+            })
+            .or_else(|| {
+                GUIDE.lines().find(|line| {
+                    line.starts_with("    ")
+                        && line.split_whitespace().next() == Some(subject)
+                        && subject.contains('_')
+                })
+            })
+            .ok_or("usage")?,
+    };
+    for line in text.trim_matches('\n').lines() {
+        if !matches!(line, "~~~sh" | "~~~") {
+            println!("{}", line.strip_prefix("    ").unwrap_or(line));
+        }
+    }
+    Ok(true)
+}
+
 fn execute(args: &[String]) -> Check<bool> {
     match args {
+        [flag] if matches!(flag.as_str(), "--help" | "-h" | "help") => help(""),
+        [flag, topic] if matches!(flag.as_str(), "help" | "--help") => help(topic),
+        [op, flag]
+            if matches!(op.as_str(), "verify" | "report" | "compare")
+                && matches!(flag.as_str(), "-h" | "--help") =>
+        {
+            help(op)
+        }
         [op, a, b] if op == "compare" => {
             let left = fs::read(a).map_err(|_| "file_unavailable")?;
             let right = fs::read(b).map_err(|_| "file_unavailable")?;
@@ -35,19 +74,24 @@ fn execute(args: &[String]) -> Check<bool> {
             println!("reprocheck {}", env!("CARGO_PKG_VERSION"));
             Ok(true)
         }
-        [flag] if flag == "--help" => {
-            println!("reprocheck verify|report [FILE.toml] [--offline]\nreprocheck compare LEFT.json RIGHT.json");
-            Ok(true)
-        }
         _ => Err("usage"),
     }
 }
 fn main() -> ExitCode {
+    if env::args_os().len() == 1 {
+        eprintln!("{}", GUIDE.split("\n## ").next().unwrap_or_default().trim());
+        return ExitCode::from(2);
+    }
     match execute(&env::args().skip(1).collect::<Vec<_>>()) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(code) => {
             eprintln!("reprocheck: {code}");
+            if code == "usage" {
+                eprintln!("Try 'reprocheck --help' for commands and examples.");
+            } else {
+                eprintln!("Try 'reprocheck help {code}' for a hint.");
+            }
             ExitCode::from(2)
         }
     }

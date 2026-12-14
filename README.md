@@ -6,6 +6,10 @@ Reprocheck checks both, then compares each run with a reviewed fixture.
 
 ## Try it
 
+Run `reprocheck --help` for the command list or open the [offline guide](docs/help.md).
+Use `reprocheck help verify` for a first manifest, `reprocheck help xcode` for
+the Swift example, or ask for a single hint with `reprocheck help semantic_drift`.
+
 Use the release binary for your platform or build with stable Rust.
 Verify downloaded files with `shasum -a 256 -c SHA256SUMS` in a directory
 containing all release assets. Extract the binary archive for your platform.
