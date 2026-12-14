@@ -1,0 +1,32 @@
+name: Transfer verified v0.1.1 archives
+on:
+  push:
+    branches: [codex/release-transfer-v011]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Stage only previously verified binaries in draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh run download 49259510172 --dir artifacts
+          cp artifacts/*/*.tar.gz .
+          cat > checksums <<'EOF'
+          f07d71fb0df934d05e14d0c9501687697044fce7096681d95285b6912c71a830  reprocheck-aarch64-apple-darwin.tar.gz
+          394c5760b58a6c4388f1daff625a1929cefbfd089bf5827bf3456fa4ded21d6a  reprocheck-x86_64-unknown-linux-gnu.tar.gz
+          EOF
+          sha256sum -c checksums
+          gh api repos/mazze93/reprocheck/releases/481565214 > draft.json
+          jq -e '.draft and .tag_name=="v0.1.1" and .target_commitish=="bc831a21428fee6f7d2b2ac08354cb836c270fc1"' draft.json
+          while read -r sha file; do
+            if ! jq -e --arg name "$file" --arg hash "sha256:$sha" 'any(.assets[]; .name==$name and .digest==$hash)' draft.json; then
+              gh release upload v0.1.1 "$file"
+            fi
+          done < checksums
