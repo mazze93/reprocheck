@@ -6,7 +6,6 @@ import subprocess
 import sys
 import tempfile
 
-CLI = Path(sys.argv[1]).resolve()
 HEADER = "version=1\nrepetitions=2\n"
 BASE = '{"a/b":{"~":[false,null]},"bad~2":true}\n'
 HASH = hashlib.sha256(BASE.encode()).hexdigest()
@@ -29,13 +28,13 @@ command={argv}
 '''
 
 
-def run(manifest):
+def run(manifest, cli):
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for file in ("first", "second", "input"):
             (root / file).write_text(BASE)
         (root / "check.toml").write_text(HEADER + manifest)
-        p = subprocess.run([CLI, "verify", root / "check.toml"], capture_output=True,
+        p = subprocess.run([cli, "verify", root / "check.toml"], capture_output=True,
                            timeout=15, check=False)
         report = json.loads(p.stdout) if p.stdout else {}
         issues = set()
@@ -66,12 +65,17 @@ def trials():
     yield "later-writer", case(options=PIN) + case("second", "Path('input').write_text('0'); "+EMIT), 1, True, ["provenance_mismatch"]
 
 
-failed = []
-for label, manifest, code, ran, issues in trials():
-    actual = run(manifest)
-    repeat = run(manifest)
-    if actual[:3] != (code, ran, issues) or actual != repeat:
-        failed.append(label)
-        print(label, "observed", actual[:3], "expected", (code, ran, issues))
-print(f"{len(failed)} failures in {len(list(trials()))} scenarios")
-sys.exit(bool(failed))
+def main(cli):
+    failed = []
+    for label, manifest, code, ran, issues in trials():
+        actual = run(manifest, cli)
+        repeat = run(manifest, cli)
+        if actual[:3] != (code, ran, issues) or actual != repeat:
+            failed.append(label)
+            print(label, "observed", actual[:3], "expected", (code, ran, issues))
+    print(f"{len(failed)} failures in {len(list(trials()))} scenarios")
+    return bool(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main(Path(sys.argv[1]).resolve()))
