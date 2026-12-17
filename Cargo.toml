@@ -1,9 +1,17 @@
 [package]
 name = "reprocheck"
-version = "0.1.2-dev"
+version = "0.1.2"
 edition = "2021"
-publish = false
+rust-version = "1.85"
 description = "Check reproducibility and evidence invariants across JSON producers"
+license = "Apache-2.0"
+repository = "https://github.com/mazze93/reprocheck"
+readme = "README.md"
+keywords = ["reproducibility", "json", "ci", "verification", "evidence"]
+categories = ["command-line-utilities", "development-tools::testing"]
+# Ship only what builds and documents the crate; tests, fixtures and CI stay in git.
+# docs/help.md is compiled into the binary via include_str!.
+include = ["src/**", "docs/help.md", "schemas/**", "README.md", "LICENSE"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
