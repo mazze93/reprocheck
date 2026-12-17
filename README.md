@@ -110,5 +110,8 @@ of these jobs and use a job timeout. Release binaries avoid compiling the CLI.
   These checks cannot certify that arbitrary private data is absent. Review
   reports before sharing. The action logs the report.
 
-The Rust API exposes `configure`, `verify`, `compare` and `digest`. The package
-is private and is not published to crates.io.
+The Rust API exposes `configure`, `verify`, `compare` and `digest`.
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).
