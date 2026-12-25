@@ -1,0 +1,96 @@
+name: Release
+# Runs when a v* tag is pushed. Builds and checks the CLI on Linux x64 and
+# macOS arm64 exactly as ci.yml does, requires byte-identical reports from
+# both, then opens a DRAFT GitHub release with the two binary archives, the
+# vendorable action archive and SHA256SUMS. Nothing is published until the
+# draft is reviewed and published by hand. Publishing to crates.io stays a
+# separate, manual `cargo publish` from the tagged commit.
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    timeout-minutes: 15
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Require the tag to match Cargo.toml
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::tag $TAG does not match Cargo.toml version $version"
+            exit 1
+          fi
+      - name: Check Rust contracts
+        run: |
+          cargo fetch --locked
+          cargo fmt --check
+          cargo test --locked --offline
+          cargo test --locked --offline --all-features
+          cargo clippy --locked --offline --all-targets --all-features -- -D warnings
+      - uses: ./
+        id: check
+        with:
+          offline: 'true'
+      - name: Repeat, compare, and package
+        env:
+          CLI: ${{ steps.check.outputs.binary }}
+          RECEIPT: ${{ steps.check.outputs.report }}
+        run: |
+          "$CLI" report --offline > report.json
+          cmp "$RECEIPT" report.json
+          python3 tests/control.py "$CLI"
+          python3 tests/review.py "$CLI"
+          host=$(rustc -vV | awk '/^host:/ {print $2}')
+          tar -czf "reprocheck-$host.tar.gz" -C "$(dirname "$CLI")" reprocheck
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: reprocheck-${{ runner.os }}-${{ runner.arch }}
+          if-no-files-found: error
+          path: |
+            reprocheck-*.tar.gz
+            report.json
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Require identical Linux and macOS reports, then stage the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --dir built \
+            --name reprocheck-Linux-X64 --name reprocheck-macOS-ARM64
+          cmp built/reprocheck-Linux-X64/report.json built/reprocheck-macOS-ARM64/report.json
+          cp built/*/reprocheck-*.tar.gz .
+          # Same layout as the v0.1.0 and v0.1.1 action archives: the tagged
+          # source tree without CI files, to extract into .github/actions/reprocheck.
+          git archive --format=tar.gz -o reprocheck-action.tar.gz HEAD -- . \
+            ':(exclude).github' ':(exclude).gitignore'
+          sha256sum reprocheck-*.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+          gh release create "$TAG" --draft --verify-tag --title "$TAG" \
+            --notes "Built from $TAG by run $GITHUB_RUN_ID. Linux x86_64 and macOS arm64 reports matched byte for byte. Verify downloads with shasum -a 256 -c SHA256SUMS. Only run trusted manifests." \
+            reprocheck-*.tar.gz SHA256SUMS

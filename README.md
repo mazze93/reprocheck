@@ -68,7 +68,7 @@ offline builds. Prime it once with
 `cargo fetch --locked --manifest-path .github/actions/reprocheck/Cargo.toml`.
 Omit the offline input to allow downloads during the verifier build.
 The step exposes `steps.check.outputs.report` and `steps.check.outputs.binary`
-as runner-local paths. A caller with private action access can instead use
+as runner-local paths. A caller can instead use
 `mazze93/reprocheck@<full-reviewed-commit-sha>`. Keep consumer credentials out
 of these jobs and use a job timeout. Release binaries avoid compiling the CLI.
 
